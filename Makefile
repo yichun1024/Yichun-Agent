@@ -25,3 +25,5 @@ cov:
 
 run:
 	uv run uvicorn gogo_travel.main:app --host 0.0.0.0 --port 8605 --reload
+
+eval:/n/tuv run python scripts/eval_intent.py
