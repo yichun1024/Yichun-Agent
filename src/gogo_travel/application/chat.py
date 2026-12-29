@@ -60,6 +60,7 @@ class ChatService:
         storage: Any | None = None,
         executions: ExecutionRegistry | None = None,
         factory: AgentFactory | None = None,
+        extra_tool_registrars: dict[str, Any] | None = None,
     ) -> None:
         self.db = db
         self.settings = settings
@@ -68,7 +69,9 @@ class ChatService:
         self.bus = bus
         self.storage = storage
         self.executions = executions or ExecutionRegistry()
-        self.factory = factory or AgentFactory(settings=settings, llm=llm, bus=bus, prompt_loader=None)
+        self.factory = factory or AgentFactory(
+            settings=settings, llm=llm, bus=bus, extra_tool_registrars=extra_tool_registrars
+        )
 
     async def handle(self, session_id: str, user_id: str, message: str) -> ChatResult:
         async with self.db.session() as session:

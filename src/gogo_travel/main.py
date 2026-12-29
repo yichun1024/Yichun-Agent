@@ -11,6 +11,8 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from gogo_travel import __version__
 from gogo_travel.agent.bootstrap import build_pipeline
+from gogo_travel.agent.knowledge.service import KnowledgeBase, load_bundled_knowledge
+from gogo_travel.agent.knowledge.tools import register_knowledge_tools
 from gogo_travel.agent.runtime.events import EventBus
 from gogo_travel.agent.runtime.registry import ExecutionRegistry
 from gogo_travel.api.approvals import router as approvals_router
@@ -27,7 +29,7 @@ from gogo_travel.core.middleware import AccessLogMiddleware, RequestIdMiddleware
 from gogo_travel.core.settings import Settings, get_settings
 from gogo_travel.infrastructure.cache import MemoryCache, RedisCache
 from gogo_travel.infrastructure.db import Database
-from gogo_travel.infrastructure.llm import DashScopeLLMClient
+from gogo_travel.infrastructure.llm import DashScopeLLMClient, HashEmbedder
 from gogo_travel.infrastructure.seed import seed_defaults
 from gogo_travel.infrastructure.storage import create_storage
 
@@ -59,6 +61,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         await db.create_all()
         if settings.seed_on_startup:
             await seed_defaults(db)
+        knowledge_report = await load_bundled_knowledge(app.state.knowledge, settings.dataset_dir)
+        logger.info("knowledge_loaded", report=knowledge_report)
         logger.info("app_started", environment=settings.environment, version=__version__)
         try:
             yield
@@ -83,6 +87,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.cache = RedisCache(redis_url=settings.redis_url) if settings.cache_backend == "redis" else MemoryCache()
     app.state.llm = DashScopeLLMClient(settings)
     app.state.storage = create_storage(settings)
+    embedder = app.state.llm if settings.dashscope_api_key else HashEmbedder(dim=256)
+    app.state.knowledge = KnowledgeBase(embedder)
     app.state.bus = EventBus()
     app.state.executions = ExecutionRegistry()
     app.state.pipeline = build_pipeline(settings, app.state.llm)
@@ -94,6 +100,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         bus=app.state.bus,
         storage=app.state.storage,
         executions=app.state.executions,
+        extra_tool_registrars={
+            "knowledge": lambda toolkit, _deps: register_knowledge_tools(toolkit, app.state.knowledge)
+        },
     )
 
     # Order matters: last added = outermost.
