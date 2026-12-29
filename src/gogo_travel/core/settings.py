@@ -29,6 +29,7 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
     cache_backend: str = "memory"  # memory | redis
     seed_on_startup: bool = True
+    metrics_enabled: bool = True
     db_echo: bool = False
 
     # ---- LLM ----

@@ -6,7 +6,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 from gogo_travel import __version__
@@ -32,6 +32,7 @@ from gogo_travel.infrastructure.db import Database
 from gogo_travel.infrastructure.llm import DashScopeLLMClient, HashEmbedder
 from gogo_travel.infrastructure.seed import seed_defaults
 from gogo_travel.infrastructure.storage import create_storage
+from gogo_travel.observability.metrics import MetricsMiddleware, metrics_response
 
 logger = get_logger(__name__)
 
@@ -107,6 +108,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     # Order matters: last added = outermost.
     app.add_middleware(SecurityHeadersMiddleware)
+    if settings.metrics_enabled:
+        app.add_middleware(MetricsMiddleware)
     app.add_middleware(AccessLogMiddleware)
     app.add_middleware(RequestIdMiddleware)
     app.add_middleware(
@@ -119,6 +122,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
 
     register_exception_handlers(app)
+
+    @app.get("/metrics", include_in_schema=False)
+    async def metrics() -> Response:
+        return metrics_response()
+
     app.include_router(health_router)
     app.include_router(auth_router)
     app.include_router(orders_router)
