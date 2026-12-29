@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+from pathlib import Path
 
 import httpx
 import pytest
@@ -104,13 +105,14 @@ async def test_skill_shell_executor_whitelist_timeout_and_injection(tmp_path) ->
     assert blocked.ok is False and "白名单" in (blocked.error or "")
 
     python_bin = "python" if sys.platform != "win32" else "python.exe"
-    py_executor = SkillShellExecutor(allowed_binaries=("python", "python.exe"), timeout_seconds=10, workdir=tmp_path)
+    py_names = ("python", "python.exe", Path(sys.executable).name)
+    py_executor = SkillShellExecutor(allowed_binaries=py_names, timeout_seconds=10, workdir=tmp_path)
     ok = await py_executor.run([sys.executable, "-c", "print('hello skill')"])
     assert ok.ok is True and "hello skill" in ok.stdout
     failed = await py_executor.run([sys.executable, "-c", "import sys; sys.exit(3)"])
     assert failed.ok is False and failed.exit_code == 3
 
-    slow = SkillShellExecutor(allowed_binaries=("python", "python.exe"), timeout_seconds=0.3)
+    slow = SkillShellExecutor(allowed_binaries=py_names, timeout_seconds=0.3)
     timed_out = await slow.run([sys.executable, "-c", "import time; time.sleep(3)"])
     assert timed_out.ok is False and timed_out.error == "命令执行超时"
 
