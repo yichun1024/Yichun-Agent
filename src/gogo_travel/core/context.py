@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
-from contextvars import ContextVar
+from contextvars import ContextVar, Token
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -58,7 +58,7 @@ def bind_context(
     user_id: str | None = None,
     meta: dict[str, Any] | None = None,
 ) -> Iterator[None]:
-    tokens = []
+    tokens: list[Token[Any]] = []
     if request_id is not None:
         tokens.append(request_id_var.set(request_id))
     if session_id is not None:

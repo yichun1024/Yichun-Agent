@@ -13,7 +13,7 @@ from gogo_travel.core.masking import mask_text
 from gogo_travel.core.settings import Settings
 
 
-def _inject_context(_: Any, __: str, event_dict: dict[str, Any]) -> dict[str, Any]:
+def _inject_context(_: Any, __: str, event_dict: Any) -> Any:
     request_id = get_request_id()
     if request_id:
         event_dict.setdefault("request_id", request_id)
@@ -26,7 +26,7 @@ def _inject_context(_: Any, __: str, event_dict: dict[str, Any]) -> dict[str, An
     return event_dict
 
 
-def _mask_processor(_: Any, __: str, event_dict: dict[str, Any]) -> dict[str, Any]:
+def _mask_processor(_: Any, __: str, event_dict: Any) -> Any:
     for key, value in list(event_dict.items()):
         if isinstance(value, str):
             event_dict[key] = mask_text(value)
