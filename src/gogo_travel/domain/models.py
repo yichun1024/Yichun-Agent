@@ -193,7 +193,7 @@ class PlanCandidate(BaseModel):
 
 
 class ItineraryOption(BaseModel):
-    label: str  # 经济 / 舒适 / 时效 / 均衡
+    label: str = ""  # 经济 / 舒适 / 时效 / 均衡
     outbound: PlanCandidate | None = None
     hotel: PlanCandidate | None = None
     inbound: PlanCandidate | None = None
