@@ -62,6 +62,7 @@ class Settings(BaseSettings):
     data_dir: str = "data"
 
     # ---- optional integrations ----
+    storage_backend: str = "local"  # local | minio
     minio_endpoint: str = "localhost:9000"
     minio_access_key: str = "minioadmin"
     minio_secret_key: str = "minioadmin"
