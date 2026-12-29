@@ -1,0 +1,65 @@
+# L2 vector intent seed corpus. Deliberately avoids phrases already covered by L1 keyword rules.
+seed_examples:
+  - query: "帮我设计一个去上海的周末安排"
+    intent: itinerary_plan
+    target_agent: itinerary_plan
+  - query: "下周三去杭州待两天，怎么走比较顺"
+    intent: itinerary_plan
+    target_agent: itinerary_plan
+  - query: "去成都出差三天，顺便想逛逛周边"
+    intent: itinerary_plan
+    target_agent: itinerary_plan
+  - query: "周末想去苏州放松一下，帮我排个两天一晚"
+    intent: itinerary_plan
+    target_agent: itinerary_plan
+  - query: "我要去北京出差，需要先走个流程"
+    intent: travel_order
+    target_agent: itinerary_manage
+  - query: "下个月十号去广州，帮我把手续办一下"
+    intent: travel_order
+    target_agent: itinerary_manage
+  - query: "之前定好的去上海那趟不去了，帮我处理掉"
+    intent: travel_order
+    target_agent: itinerary_manage
+  - query: "看看我最近都有哪些外勤安排"
+    intent: travel_order
+    target_agent: itinerary_manage
+  - query: "帮我看看明天去北京还有没有航班"
+    intent: booking
+    target_agent: booking
+  - query: "周五晚上去上海的高铁余票怎么样"
+    intent: booking
+    target_agent: booking
+  - query: "把昨天下的那个酒店订单处理掉"
+    intent: booking
+    target_agent: booking
+  - query: "外滩附近有没有性价比高一点的住处"
+    intent: booking
+    target_agent: booking
+  - query: "这个方案有没有超预算"
+    intent: itinerary_review
+    target_agent: itinerary_review
+  - query: "帮我看看这个安排合不合规"
+    intent: itinerary_review
+    target_agent: itinerary_review
+  - query: "这份报价单有没有超标"
+    intent: itinerary_review
+    target_agent: itinerary_review
+  - query: "上海这个季节适合穿什么"
+    intent: info
+    target_agent: info
+  - query: "去日本要办什么手续"
+    intent: info
+    target_agent: info
+  - query: "上海有哪些值得逛的地方"
+    intent: info
+    target_agent: info
+  - query: "外滩附近有什么好吃的"
+    intent: info
+    target_agent: info
+  - query: "这些打车票怎么走账"
+    intent: reimbursement
+    target_agent: reimbursement
+  - query: "帮我整理一下这次的票据"
+    intent: reimbursement
+    target_agent: reimbursement
