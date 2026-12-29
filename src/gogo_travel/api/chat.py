@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query
+import asyncio
+
+from fastapi import APIRouter, Depends, Query, Request
+from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from gogo_travel.api.deps import AuthUser, get_current_user, get_session
-from gogo_travel.api.schemas import ConversationRenameRequest, FeedbackRequest
+from gogo_travel.api.schemas import ChatRequest, ChatRespondRequest, ConversationRenameRequest, FeedbackRequest
 from gogo_travel.core.errors import AppError
 from gogo_travel.core.response import ok, page
 from gogo_travel.infrastructure.chat_repositories import ConversationRepository, MessageRepository
@@ -66,6 +69,18 @@ async def delete_conversation(
     return ok({"conversation_id": session_id, "deleted": True})
 
 
+@router.post("/respond")
+async def respond_chat(
+    payload: ChatRespondRequest,
+    request: Request,
+    user: AuthUser = Depends(get_current_user),
+) -> dict:
+    result = await request.app.state.chat_service.respond(
+        payload.session_id, user.user_id, payload.interaction_id, payload.answer
+    )
+    return ok(result.to_dict())
+
+
 @router.post("/messages/{message_id}/feedback")
 async def message_feedback(
     message_id: str,
@@ -82,3 +97,57 @@ async def message_feedback(
         raise AppError.forbidden("无权操作该消息")
     await messages.set_feedback(message_id, payload.feedback)
     return ok({"message_id": message_id, "feedback": payload.feedback})
+
+
+@router.post("/{session_id}")
+async def chat_endpoint(
+    session_id: str,
+    payload: ChatRequest,
+    request: Request,
+    user: AuthUser = Depends(get_current_user),
+) -> object:
+    service = request.app.state.chat_service
+    if not payload.stream:
+        result = await service.handle(session_id, user.user_id, payload.message)
+        return ok(result.to_dict())
+
+    bus = request.app.state.bus
+    executions = request.app.state.executions
+    queue = bus.subscribe(session_id)
+
+    async def event_stream():
+        task = asyncio.create_task(service.handle(session_id, user.user_id, payload.message))
+        executions.register(session_id, task=task)
+        try:
+            while True:
+                if task.done() and queue.empty():
+                    break
+                try:
+                    event = await asyncio.wait_for(queue.get(), timeout=0.2)
+                    yield event.to_sse()
+                except TimeoutError:
+                    if task.done():
+                        break
+                    yield ": ping\n\n"
+            if task.done() and not task.cancelled() and task.exception() is not None:
+                error_event = await service.emit_error(session_id)
+                yield error_event.to_sse()
+        finally:
+            bus.unsubscribe(session_id, queue)
+            executions.unregister(session_id)
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "Connection": "keep-alive", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.post("/{session_id}/interrupt")
+async def interrupt_chat(
+    session_id: str,
+    request: Request,
+    user: AuthUser = Depends(get_current_user),
+) -> dict:
+    interrupted = await request.app.state.chat_service.interrupt(session_id)
+    return ok({"session_id": session_id, "interrupted": interrupted})

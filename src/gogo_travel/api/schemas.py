@@ -58,5 +58,6 @@ class ChatRequest(BaseModel):
 
 
 class ChatRespondRequest(BaseModel):
+    session_id: str
     interaction_id: str
     answer: Any = None

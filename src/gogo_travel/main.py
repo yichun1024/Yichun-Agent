@@ -10,6 +10,9 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from gogo_travel import __version__
+from gogo_travel.agent.bootstrap import build_pipeline
+from gogo_travel.agent.runtime.events import EventBus
+from gogo_travel.agent.runtime.registry import ExecutionRegistry
 from gogo_travel.api.approvals import router as approvals_router
 from gogo_travel.api.auth import router as auth_router
 from gogo_travel.api.bookings import router as bookings_router
@@ -17,6 +20,7 @@ from gogo_travel.api.chat import router as chat_router
 from gogo_travel.api.health import router as health_router
 from gogo_travel.api.orders import my_travel_router
 from gogo_travel.api.orders import router as orders_router
+from gogo_travel.application.chat import ChatService
 from gogo_travel.core.errors import register_exception_handlers
 from gogo_travel.core.logging import configure_logging, get_logger
 from gogo_travel.core.middleware import AccessLogMiddleware, RequestIdMiddleware, SecurityHeadersMiddleware
@@ -59,7 +63,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             yield
         finally:
-            await app.state.llm.aclose()
+            llm_close = getattr(app.state.llm, "aclose", None)
+            if llm_close is not None:
+                await llm_close()
             await app.state.cache.aclose()
             await db.dispose()
             logger.info("app_stopped")
@@ -77,6 +83,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.cache = RedisCache(redis_url=settings.redis_url) if settings.cache_backend == "redis" else MemoryCache()
     app.state.llm = DashScopeLLMClient(settings)
     app.state.storage = create_storage(settings)
+    app.state.bus = EventBus()
+    app.state.executions = ExecutionRegistry()
+    app.state.pipeline = build_pipeline(settings, app.state.llm)
+    app.state.chat_service = ChatService(
+        db=app.state.db,
+        settings=settings,
+        llm=app.state.llm,
+        pipeline=app.state.pipeline,
+        bus=app.state.bus,
+        storage=app.state.storage,
+        executions=app.state.executions,
+    )
 
     # Order matters: last added = outermost.
     app.add_middleware(SecurityHeadersMiddleware)
