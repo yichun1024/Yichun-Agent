@@ -27,6 +27,8 @@ class Settings(BaseSettings):
     # ---- persistence / cache ----
     database_url: str = "sqlite+aiosqlite:///./data/gogo.db"
     redis_url: str = "redis://localhost:6379/0"
+    cache_backend: str = "memory"  # memory | redis
+    seed_on_startup: bool = True
     db_echo: bool = False
 
     # ---- LLM ----

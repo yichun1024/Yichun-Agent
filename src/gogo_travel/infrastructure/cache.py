@@ -26,6 +26,9 @@ class MemoryCache:
     async def delete(self, key: str) -> None:
         self._cache.pop(key, None)
 
+    async def aclose(self) -> None:
+        return None
+
 
 class RedisCache:
     """JSON cache backed by Redis, degrading to MemoryCache when Redis is unavailable."""

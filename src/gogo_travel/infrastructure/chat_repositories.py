@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import json
-import uuid
 from datetime import datetime
 from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from gogo_travel.core.ids import new_id
 from gogo_travel.infrastructure.tables import (
     AgentSessionTable,
     AuditLogTable,
@@ -18,10 +18,6 @@ from gogo_travel.infrastructure.tables import (
     KnowledgeChunkTable,
     UserPreferenceTable,
 )
-
-
-def new_id(prefix: str = "") -> str:
-    return f"{prefix}{uuid.uuid4().hex[:16]}"
 
 
 class ConversationRepository:
@@ -151,6 +147,10 @@ class MessageRepository:
             }
             for r in rows
         ]
+
+    async def conversation_id_of(self, message_id: str) -> str | None:
+        row = await self.session.get(ChatMessageTable, message_id)
+        return row.conversation_id if row is not None else None
 
     async def set_feedback(self, message_id: str, feedback: str) -> bool:
         row = await self.session.get(ChatMessageTable, message_id)
