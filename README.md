@@ -1,13 +1,13 @@
 # Yichun-Agent
 
-GoGo 多 Agent 智能差旅助手的 Python 企业级实现：**FastAPI + 自研薄 ReAct 运行时 + 分层领域架构 + 全链路可观测**。
+Yichun-Travel-Agent 多Agent智能行程管家,是学习Hollis亮哥的项目进行 Python 实现演化，并会持续优化演进 ：**FastAPI + 自研薄 ReAct 运行时 + 分层领域架构 + 全链路可观测**。
 
-> 独立 Python 实现，提示词、示例数据与全部代码均为原创；不包含任何第三方课程资料或私有密钥。所有密钥通过环境变量注入，`.env` 不入库。
+> 独立 Python 实现，提示词、示例数据；所有密钥通过环境变量注入，`.env` 不入库。
 
 ## ✨ 核心能力
 
 - **多 Agent 协作**：Master 总协调，差旅单管理、行程规划、六维审核、预订执行、信息查询、报销 6 个子智能体；Master 通过 `subAgent` 工具委派并整合结果。
-- **分层意图路由**：L1 规则 → L2 向量 → L3 LLM，命中即短路；查询改写条件触发；直跳按目标智能体状态性（S0）准入，默认走 Master，可配置开启（见 ADR-0002）。
+- **分层意图路由**：规则 → 向量 → LLM，命中即短路；查询改写条件触发；直跳按目标智能体状态性（S0）准入，默认走 Master，可配置开启（见 ADR-0002）。
 - **确定性规划与审核**：`plan_itinerary` 输出 经济 / 舒适 / 时效 / 均衡 四类方案；`review_itinerary` 做完整性、时间、出发目的地、预算、偏好、路径六维客观审核。
 - **RAG 知识库**：景点 xlsx、差旅政策 docx、出行准则 docx 三类语料，中文友好分块 + 混合检索（词面重叠 + 向量余弦），以工具形式接入 Info 智能体。
 - **流式体验**：SSE 推送 `thinking / progress / message / agent-switch / user_interaction / done` 等事件，支持打断与 HITL 挂起恢复。
@@ -28,7 +28,7 @@ application/    ChatService、OrderService、PolicyService、BookingService、Au
 agent/
   pipeline.py   意图识别 → 条件改写 → 直跳判定 / 多意图计划 / Master 路由
   runtime/      ReActAgent · Toolkit · HookChain · EventBus · SessionManager · PlanNotebook · Registry
-  intent/       L1 规则 / L2 向量 / L3 LLM / 融合路由
+  intent/       规则 / 向量 / LLM / 融合路由
   subagents/    AgentFactory + Master + 6 个子智能体 + PromptLoader
   tools/        差旅单 / 政策 / 冲突 / 规划 / 审核 / 预订 / HITL / 报销
   knowledge/    xlsx/docx 加载 → 分块 → 向量化 → 混合检索 → 检索工具
