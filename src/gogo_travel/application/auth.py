@@ -13,14 +13,30 @@ from gogo_travel.infrastructure.repositories import UserRepository
 
 
 class AuthService:
-    def __init__(self, session: AsyncSession, settings: Settings) -> None:
+    def __init__(self, session: AsyncSession, settings: Settings, cache: Any | None = None) -> None:
         self.users = UserRepository(session)
         self.settings = settings
+        self.cache = cache
+
+    @staticmethod
+    def _failure_key(username: str) -> str:
+        return f"login_fail:{username.strip().lower()}"
 
     async def login(self, username: str, password: str) -> dict[str, Any]:
+        failure_key = self._failure_key(username)
+        if self.cache is not None:
+            failures = await self.cache.get(failure_key)
+            if isinstance(failures, int) and failures >= self.settings.login_max_failures:
+                raise AppError.rate_limited("登录失败次数过多，请稍后再试")
         account = await self.users.get_account_by_username(username)
         if account is None or not verify_password(password, account.password_hash):
+            if self.cache is not None:
+                failures = await self.cache.get(failure_key)
+                previous = failures if isinstance(failures, int) else 0
+                await self.cache.set(failure_key, previous + 1, ttl=self.settings.login_lockout_seconds)
             raise AppError.unauthorized("用户名或密码错误")
+        if self.cache is not None:
+            await self.cache.delete(failure_key)
         token = create_access_token(
             account.user_id,
             role=account.role.value,

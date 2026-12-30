@@ -49,6 +49,16 @@ class Settings(BaseSettings):
     encryption_key: str = "dev-encryption-key-change-me"
     cors_origins: list[str] = ["http://localhost:5173", "http://localhost:8605"]
 
+    # ---- rate limiting / login protection ----
+    rate_limit_enabled: bool = True
+    rate_limit_requests: int = 300
+    rate_limit_window_seconds: int = 60
+    rate_limit_strict_requests: int = 30
+    rate_limit_strict_paths: list[str] = ["/api/chat", "/api/auth/login"]
+    rate_limit_trust_proxy: bool = False
+    login_max_failures: int = 5
+    login_lockout_seconds: int = 300
+
     # ---- agent runtime ----
     agent_max_iterations: int = 6
     direct_dispatch_enabled: bool = False

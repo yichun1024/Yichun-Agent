@@ -26,6 +26,7 @@ from gogo_travel.application.chat import ChatService
 from gogo_travel.core.errors import register_exception_handlers
 from gogo_travel.core.logging import configure_logging, get_logger
 from gogo_travel.core.middleware import AccessLogMiddleware, RequestIdMiddleware, SecurityHeadersMiddleware
+from gogo_travel.core.rate_limit import RateLimitMiddleware
 from gogo_travel.core.settings import Settings, get_settings
 from gogo_travel.infrastructure.cache import MemoryCache, RedisCache
 from gogo_travel.infrastructure.db import Database
@@ -108,6 +109,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     # Order matters: last added = outermost.
     app.add_middleware(SecurityHeadersMiddleware)
+    if settings.rate_limit_enabled:
+        app.add_middleware(RateLimitMiddleware, settings=settings, cache=app.state.cache)
     if settings.metrics_enabled:
         app.add_middleware(MetricsMiddleware)
     app.add_middleware(AccessLogMiddleware)

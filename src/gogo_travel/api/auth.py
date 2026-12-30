@@ -17,7 +17,7 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 @router.post("/login")
 async def login(payload: LoginRequest, request: Request, session: AsyncSession = Depends(get_session)) -> dict:
-    service = AuthService(session, request.app.state.settings)
+    service = AuthService(session, request.app.state.settings, cache=request.app.state.cache)
     result = await service.login(payload.username, payload.password)
     await AuditRepository(session).add(
         action="auth.login",
