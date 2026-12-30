@@ -14,6 +14,8 @@ from gogo_travel.agent.runtime.session import SessionManager
 from gogo_travel.agent.subagents.base import SUBAGENT_SPECS
 from gogo_travel.agent.subagents.factory import AgentFactory
 from gogo_travel.agent.tools.deps import ToolDeps
+from gogo_travel.application.insights import DEFAULT_TITLE, ConversationInsights, derive_title
+from gogo_travel.core.errors import AppError
 from gogo_travel.core.logging import get_logger
 from gogo_travel.core.settings import Settings
 from gogo_travel.domain.enums import EventType
@@ -36,6 +38,7 @@ class ChatResult:
     reason: str = ""
     intent: dict[str, Any] = field(default_factory=dict)
     message_id: str = ""
+    title: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -45,6 +48,7 @@ class ChatResult:
             "reason": self.reason,
             "intent": self.intent,
             "message_id": self.message_id,
+            "title": self.title,
         }
 
 
@@ -72,16 +76,19 @@ class ChatService:
         self.factory = factory or AgentFactory(
             settings=settings, llm=llm, bus=bus, extra_tool_registrars=extra_tool_registrars
         )
+        self.insights = ConversationInsights(llm=llm, settings=settings)
 
     async def handle(self, session_id: str, user_id: str, message: str) -> ChatResult:
         async with self.db.session() as session:
             conversations = ConversationRepository(session)
             messages = MessageRepository(session)
-            await conversations.ensure(session_id, user_id)
+            conversation = await conversations.ensure(session_id, user_id)
             user_message_id = await messages.add(conversation_id=session_id, role="user", content=message)
 
             session_mgr = SessionManager(repo=SessionRepository(session), max_messages=40)
             state = await session_mgr.get(session_id)
+            is_first_turn = conversation.title == DEFAULT_TITLE and not state.messages
+            title = conversation.title
             history = list(state.messages)
             history_text = "\n".join(
                 f"{'用户' if m.role == 'user' else '助手'}: {m.content}" for m in history[-6:] if m.content
@@ -127,6 +134,9 @@ class ChatService:
                 },
             )
             await conversations.touch(session_id)
+            if is_first_turn and title == DEFAULT_TITLE:
+                title = derive_title(message)
+                await conversations.rename(session_id, user_id, title)
 
             result = ChatResult(
                 session_id=session_id,
@@ -135,11 +145,17 @@ class ChatService:
                 reason=decision.reason,
                 intent=decision.intent.model_dump(mode="json"),
                 message_id=assistant_message_id,
+                title=title,
             )
             await self.bus.publish(
                 EventType.DONE,
                 session_id,
-                {"message_id": assistant_message_id, "agent": agent_name, "reason": decision.reason},
+                {
+                    "message_id": assistant_message_id,
+                    "agent": agent_name,
+                    "reason": decision.reason,
+                    "title": title,
+                },
             )
             return result
 
@@ -188,6 +204,41 @@ class ChatService:
         ctx.agent_name = "master"
         result = await agent.run(message, history=history, ctx=ctx)
         return result.text, "master"
+
+    async def regenerate_title(self, session_id: str, user_id: str) -> str:
+        async with self.db.session() as session:
+            conversations = ConversationRepository(session)
+            conversation = await conversations.get(session_id, user_id)
+            if conversation is None:
+                raise AppError.not_found("会话不存在")
+            first_message = await MessageRepository(session).first_user_content(session_id)
+            if not first_message:
+                raise AppError.bad_request("会话还没有用户消息，无法生成标题")
+            title = await self.insights.generate_title(first_message)
+            await conversations.rename(session_id, user_id, title)
+            return title
+
+    async def suggestions(self, session_id: str, user_id: str) -> list[str]:
+        async with self.db.session() as session:
+            conversation = await ConversationRepository(session).get(session_id, user_id)
+            if conversation is None:
+                raise AppError.not_found("会话不存在")
+            messages = await MessageRepository(session).list_by_conversation(session_id, limit=20)
+        last_message = ""
+        last_agent = "master"
+        for item in reversed(messages):
+            if item.get("content"):
+                last_message = str(item["content"])
+                last_agent = str(item.get("agent_name") or "master")
+                break
+        context = "\n".join(
+            f"{'用户' if m['role'] == 'user' else '助手'}: {m['content']}" for m in messages[-6:] if m.get("content")
+        )
+        items = await self.insights.generate_suggestions(
+            last_message=last_message, agent=last_agent, recent_context=context
+        )
+        await self.bus.publish(EventType.SUGGESTIONS, session_id, {"suggestions": items})
+        return items
 
     async def interrupt(self, session_id: str) -> bool:
         interrupted = await self.executions.interrupt(session_id)

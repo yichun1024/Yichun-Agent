@@ -148,6 +148,20 @@ class MessageRepository:
             for r in rows
         ]
 
+    async def first_user_content(self, conversation_id: str) -> str | None:
+        stmt = (
+            select(ChatMessageTable.content)
+            .where(
+                ChatMessageTable.conversation_id == conversation_id,
+                ChatMessageTable.role == "user",
+                ChatMessageTable.deleted == 0,
+            )
+            .order_by(ChatMessageTable.created_at.asc(), ChatMessageTable.message_id.asc())
+            .limit(1)
+        )
+        value = (await self.session.execute(stmt)).scalar_one_or_none()
+        return str(value) if value else None
+
     async def conversation_id_of(self, message_id: str) -> str | None:
         row = await self.session.get(ChatMessageTable, message_id)
         return row.conversation_id if row is not None else None

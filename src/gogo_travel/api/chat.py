@@ -101,6 +101,26 @@ async def message_feedback(
     return ok({"message_id": message_id, "feedback": payload.feedback})
 
 
+@router.post("/{session_id}/title")
+async def regenerate_title(
+    session_id: str,
+    request: Request,
+    user: AuthUser = Depends(get_current_user),
+) -> dict:
+    title = await request.app.state.chat_service.regenerate_title(session_id, user.user_id)
+    return ok({"conversation_id": session_id, "title": title})
+
+
+@router.get("/{session_id}/suggestions")
+async def conversation_suggestions(
+    session_id: str,
+    request: Request,
+    user: AuthUser = Depends(get_current_user),
+) -> dict:
+    suggestions = await request.app.state.chat_service.suggestions(session_id, user.user_id)
+    return ok({"conversation_id": session_id, "suggestions": suggestions})
+
+
 @router.post("/{session_id}")
 async def chat_endpoint(
     session_id: str,
