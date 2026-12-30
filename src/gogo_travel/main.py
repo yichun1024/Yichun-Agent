@@ -16,6 +16,7 @@ from gogo_travel.agent.knowledge.tools import register_knowledge_tools
 from gogo_travel.agent.runtime.events import EventBus
 from gogo_travel.agent.runtime.registry import ExecutionRegistry
 from gogo_travel.api.a2a import router as a2a_router
+from gogo_travel.api.admin import router as admin_router
 from gogo_travel.api.approvals import router as approvals_router
 from gogo_travel.api.auth import router as auth_router
 from gogo_travel.api.bookings import router as bookings_router
@@ -144,6 +145,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(memories_router)
     app.include_router(chat_router)
     app.include_router(a2a_router)
+    app.include_router(admin_router)
     logger.info("app_created", app=settings.app_name, environment=settings.environment, version=__version__)
     return app
 

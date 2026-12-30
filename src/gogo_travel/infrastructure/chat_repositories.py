@@ -287,6 +287,48 @@ class AuditRepository:
         )
         return list(rows)
 
+    @staticmethod
+    def to_dict(row: AuditLogTable) -> dict[str, Any]:
+        return {
+            "id": row.id,
+            "user_id": row.user_id,
+            "action": row.action,
+            "resource": row.resource,
+            "detail": row.detail,
+            "request_id": row.request_id,
+            "created_at": row.created_at.isoformat() if row.created_at else None,
+        }
+
+    async def list_filtered(
+        self,
+        *,
+        action: str | None = None,
+        user_id: str | None = None,
+        page: int = 1,
+        page_size: int = 20,
+    ) -> tuple[list[dict[str, Any]], int]:
+        conditions = []
+        if action:
+            conditions.append(AuditLogTable.action == action)
+        if user_id:
+            conditions.append(AuditLogTable.user_id == user_id)
+        count_stmt = select(func.count()).select_from(AuditLogTable)
+        stmt = select(AuditLogTable)
+        for condition in conditions:
+            count_stmt = count_stmt.where(condition)
+            stmt = stmt.where(condition)
+        total = int((await self.session.execute(count_stmt)).scalar_one())
+        rows = (
+            (
+                await self.session.execute(
+                    stmt.order_by(AuditLogTable.id.desc()).offset((page - 1) * page_size).limit(page_size)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        return [self.to_dict(row) for row in rows], total
+
 
 class PreferenceRepository:
     def __init__(self, session: AsyncSession) -> None:
