@@ -1,11 +1,11 @@
-"""Tool protocol, registry and parameter validation."""
+"""Tool protocol, registry, parameter validation and circuit-breaker protection."""
 
 from __future__ import annotations
 
 import inspect
 import json
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -15,6 +15,7 @@ from gogo_travel.core.logging import get_logger
 logger = get_logger(__name__)
 
 ToolHandler = Callable[..., Awaitable[Any]]
+CIRCUIT_OPEN_MESSAGE = "工具 {name} 暂时不可用（熔断保护中），请稍后重试或换一种方式"
 
 
 @dataclass
@@ -66,10 +67,21 @@ class ToolContext:
 
 
 class Toolkit:
-    def __init__(self, tools: list[Tool] | None = None) -> None:
+    def __init__(
+        self,
+        tools: list[Tool] | None = None,
+        *,
+        breaker_registry: Any | None = None,
+        monitored_tools: Iterable[str] | None = None,
+        metrics: Any | None = None,
+    ) -> None:
         self._tools: dict[str, Tool] = {}
         for tool in tools or []:
             self.register(tool)
+        self._breaker_registry = breaker_registry
+        # ``None`` monitors every tool; an explicit collection restricts protection to listed tools.
+        self._monitored: set[str] | None = set(monitored_tools) if monitored_tools is not None else None
+        self._metrics = metrics
 
     def register(self, tool: Tool) -> None:
         if tool.name in self._tools:
@@ -108,6 +120,22 @@ class Toolkit:
     def schemas(self) -> list[dict[str, Any]]:
         return [tool.schema() for tool in self._tools.values()]
 
+    def breaker_status(self) -> dict[str, str]:
+        if self._breaker_registry is None:
+            return {}
+        return dict(self._breaker_registry.status())
+
+    def _breaker_for(self, name: str) -> Any | None:
+        if self._breaker_registry is None:
+            return None
+        if self._monitored is not None and name not in self._monitored:
+            return None
+        return self._breaker_registry.get(name)
+
+    def _record_metric(self, name: str, outcome: str) -> None:
+        if self._metrics is not None and hasattr(self._metrics, "inc_tool_call"):
+            self._metrics.inc_tool_call(name, outcome)
+
     def validate(self, tool: Tool, arguments: dict[str, Any]) -> str | None:
         required = tool.parameters.get("required") or []
         missing = [key for key in required if key not in arguments or arguments[key] is None]
@@ -123,22 +151,33 @@ class Toolkit:
         tool = self._tools.get(name)
         if tool is None:
             return ToolResult.failure(f"未知工具: {name}")
+        breaker = self._breaker_for(name)
+        if breaker is not None and not breaker.allow():
+            self._record_metric(name, "blocked")
+            logger.warning("tool_circuit_open", tool=name, state=breaker.state.value)
+            return ToolResult.failure(CIRCUIT_OPEN_MESSAGE.format(name=name))
         error = self.validate(tool, arguments)
         if error:
+            self._record_metric(name, "error")
             return ToolResult.failure(error)
         started = time.perf_counter()
         try:
-            result = tool.handler(ctx, **arguments)
-            if inspect.isawaitable(result):
-                result = await result
+            raw = tool.handler(ctx, **arguments)
+            if inspect.isawaitable(raw):
+                raw = await raw
+            result = raw if isinstance(raw, ToolResult) else ToolResult.success(raw)
         except AppError as exc:
             logger.warning("tool_app_error", tool=name, error=exc.message)
-            return ToolResult.failure(exc.message)
+            result = ToolResult.failure(exc.message)
         except Exception as exc:  # noqa: BLE001
             logger.exception("tool_failed", tool=name, error=str(exc))
-            return ToolResult.failure(str(exc))
+            result = ToolResult.failure(str(exc))
         elapsed = round((time.perf_counter() - started) * 1000, 2)
-        logger.info("tool_executed", tool=name, elapsed_ms=elapsed)
-        if isinstance(result, ToolResult):
-            return result
-        return ToolResult.success(result)
+        if breaker is not None:
+            if result.ok:
+                breaker.record_success()
+            else:
+                breaker.record_failure()
+        self._record_metric(name, "ok" if result.ok else "error")
+        logger.info("tool_executed", tool=name, elapsed_ms=elapsed, ok=result.ok)
+        return result

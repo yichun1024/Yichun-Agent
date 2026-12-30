@@ -7,7 +7,12 @@ from collections.abc import Awaitable, Callable
 from gogo_travel.agent.prompts import PromptLoader
 from gogo_travel.agent.runtime.events import EventBus
 from gogo_travel.agent.runtime.hooks import HookChain, HookContext
-from gogo_travel.agent.runtime.hooks_builtin import ProgressNotifierHook, TokenUsageHook
+from gogo_travel.agent.runtime.hooks_builtin import (
+    DynamicTimeInjectionHook,
+    ExecutionLoggerHook,
+    ProgressNotifierHook,
+    TokenUsageHook,
+)
 from gogo_travel.agent.runtime.react import ReActAgent
 from gogo_travel.agent.runtime.toolkit import ToolContext, Toolkit
 from gogo_travel.agent.subagents.base import MASTER_DESCRIPTION, SUBAGENT_SPECS
@@ -27,6 +32,8 @@ from gogo_travel.core.logging import get_logger
 from gogo_travel.core.settings import Settings
 from gogo_travel.domain.enums import EventType
 from gogo_travel.domain.ports import LLMClient
+from gogo_travel.infrastructure.resilience import CircuitBreakerRegistry
+from gogo_travel.observability.metrics import RuntimeMetrics
 
 logger = get_logger(__name__)
 
@@ -48,6 +55,27 @@ class AgentFactory:
         self.bus = bus
         self.loader = prompt_loader or PromptLoader(settings.prompts_dir)
         self.extra_tool_registrars = extra_tool_registrars or {}
+        self.metrics = RuntimeMetrics()
+        self.breaker_registry: CircuitBreakerRegistry | None = None
+        if settings.tool_cb_enabled:
+            self.breaker_registry = CircuitBreakerRegistry(
+                failure_threshold=settings.tool_cb_failure_threshold,
+                cooldown_seconds=settings.tool_cb_cooldown_seconds,
+                max_cooldown_seconds=settings.tool_cb_max_cooldown_seconds,
+            )
+
+    def breaker_status(self) -> dict[str, str]:
+        if self.breaker_registry is None:
+            return {}
+        return self.breaker_registry.status()
+
+    def _new_toolkit(self) -> Toolkit:
+        monitored = set(self.settings.tool_cb_monitored) if self.breaker_registry is not None else None
+        return Toolkit(
+            breaker_registry=self.breaker_registry,
+            monitored_tools=monitored,
+            metrics=self.metrics,
+        )
 
     def _register_groups(self, toolkit: Toolkit, groups: tuple[str, ...], deps: ToolDeps) -> None:
         def _planner(tk: Toolkit, _deps: ToolDeps) -> None:
@@ -80,7 +108,7 @@ class AgentFactory:
         spec = SUBAGENT_SPECS.get(name)
         if spec is None:
             raise KeyError(f"unknown agent: {name}")
-        toolkit = Toolkit()
+        toolkit = self._new_toolkit()
         self._register_groups(toolkit, spec.tool_groups, deps)
         register_interaction_tools(toolkit, deps)
         return self._assemble(
@@ -92,7 +120,7 @@ class AgentFactory:
         )
 
     def _build_master(self, *, deps: ToolDeps, session_id: str) -> ReActAgent:
-        toolkit = Toolkit()
+        toolkit = self._new_toolkit()
         register_user_tools(toolkit, deps)
         register_interaction_tools(toolkit, deps)
         descriptions = "\n".join(f"- {spec.name}: {spec.description}" for spec in SUBAGENT_SPECS.values())
@@ -132,7 +160,14 @@ class AgentFactory:
     def _assemble(
         self, *, name: str, system_prompt: str, toolkit: Toolkit, deps: ToolDeps, session_id: str
     ) -> ReActAgent:
-        hooks = HookChain([ProgressNotifierHook(self.bus), TokenUsageHook()])
+        hooks = HookChain(
+            [
+                ProgressNotifierHook(self.bus),
+                TokenUsageHook(self.metrics),
+                DynamicTimeInjectionHook(),
+                ExecutionLoggerHook(),
+            ]
+        )
         return ReActAgent(
             name=name,
             system_prompt=system_prompt,

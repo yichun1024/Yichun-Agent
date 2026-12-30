@@ -77,11 +77,17 @@ class CircuitBreaker:
 
 class CircuitBreakerRegistry:
     def __init__(
-        self, *, failure_threshold: int = 3, cooldown_seconds: float = 60.0, max_cooldown_seconds: float = 600.0
+        self,
+        *,
+        failure_threshold: int = 3,
+        cooldown_seconds: float = 60.0,
+        max_cooldown_seconds: float = 600.0,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._failure_threshold = failure_threshold
         self._cooldown_seconds = cooldown_seconds
         self._max_cooldown_seconds = max_cooldown_seconds
+        self._clock = clock
         self._breakers: dict[str, CircuitBreaker] = {}
 
     def get(self, name: str) -> CircuitBreaker:
@@ -91,6 +97,7 @@ class CircuitBreakerRegistry:
                 failure_threshold=self._failure_threshold,
                 cooldown_seconds=self._cooldown_seconds,
                 max_cooldown_seconds=self._max_cooldown_seconds,
+                clock=self._clock,
             )
         return self._breakers[name]
 

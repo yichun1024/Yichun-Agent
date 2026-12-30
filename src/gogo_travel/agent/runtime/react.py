@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -103,13 +104,20 @@ class ReActAgent:
                         )
                     await self.hooks.before_tool(ctx, call.name, call.arguments)
                     await self._emit(EventType.PROGRESS, {"agent": self.name, "step": call.name, "status": "running"})
+                    tool_started = time.perf_counter()
                     result = await self.toolkit.execute(call.name, call.arguments, ctx)  # type: ignore[arg-type]
+                    tool_elapsed = round((time.perf_counter() - tool_started) * 1000, 2)
                     tool_calls_used.append(call.name)
                     await self.hooks.after_tool(ctx, call.name, result)
-                    await self._emit(
-                        EventType.PROGRESS,
-                        {"agent": self.name, "step": call.name, "status": "done" if result.ok else "failed"},
-                    )
+                    progress: dict[str, Any] = {
+                        "agent": self.name,
+                        "step": call.name,
+                        "status": "done" if result.ok else "failed",
+                        "elapsed_ms": tool_elapsed,
+                    }
+                    if not result.ok and result.error:
+                        progress["error"] = result.error
+                    await self._emit(EventType.PROGRESS, progress)
                     messages.append(Msg("tool", result.content, tool_call_id=call.id, name=call.name))
 
                 if ctx.state.get("suspend"):

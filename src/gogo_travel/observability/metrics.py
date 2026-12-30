@@ -31,6 +31,20 @@ TOOL_CALLS = Counter(
 )
 
 
+def inc_tool_call(tool: str, result: str) -> None:
+    TOOL_CALLS.labels(tool=tool or "unknown", result=result).inc()
+
+
+class RuntimeMetrics:
+    """Small adapter exposing metric helpers to runtime components without hard imports."""
+
+    def inc_llm_tokens(self, prompt_tokens: int, completion_tokens: int, model: str) -> None:
+        inc_llm_tokens(prompt_tokens, completion_tokens, model)
+
+    def inc_tool_call(self, tool: str, result: str) -> None:
+        inc_tool_call(tool, result)
+
+
 def inc_llm_tokens(prompt_tokens: int, completion_tokens: int, model: str) -> None:
     label = model or "unknown"
     if prompt_tokens:

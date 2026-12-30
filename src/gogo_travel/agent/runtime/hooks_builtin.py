@@ -9,8 +9,11 @@ from typing import Any
 from gogo_travel.agent.runtime.events import EventBus
 from gogo_travel.agent.runtime.hooks import Hook, HookContext
 from gogo_travel.agent.runtime.message import Msg
+from gogo_travel.core.logging import get_logger
 from gogo_travel.domain.enums import EventType
 from gogo_travel.domain.ports import LLMResponse
+
+logger = get_logger(__name__)
 
 
 class ProgressNotifierHook(Hook):
@@ -53,12 +56,36 @@ class DynamicTimeInjectionHook(Hook):
 
 
 class ExecutionLoggerHook(Hook):
-    """Observability stub: publishes step timing into session state for tracing hooks."""
+    """Records execution timing in session state and emits one structured log per run."""
 
     async def on_start(self, ctx: HookContext) -> None:
         ctx.state["started_at"] = time.time()
 
-    async def on_finish(self, ctx: HookContext, text: str) -> None:
+    @staticmethod
+    def _elapsed_ms(ctx: HookContext) -> float | None:
         started = ctx.state.get("started_at")
         if isinstance(started, (int, float)):
-            ctx.state["elapsed_ms"] = round((time.time() - started) * 1000, 2)
+            return round((time.time() - started) * 1000, 2)
+        return None
+
+    async def on_finish(self, ctx: HookContext, text: str) -> None:
+        elapsed_ms = self._elapsed_ms(ctx)
+        if elapsed_ms is not None:
+            ctx.state["elapsed_ms"] = elapsed_ms
+        logger.info(
+            "agent_executed",
+            agent=ctx.agent_name,
+            session_id=ctx.session_id,
+            elapsed_ms=elapsed_ms,
+            usage=ctx.state.get("usage"),
+            reply_chars=len(text or ""),
+        )
+
+    async def on_error(self, ctx: HookContext, error: Exception) -> None:
+        logger.warning(
+            "agent_failed",
+            agent=ctx.agent_name,
+            session_id=ctx.session_id,
+            elapsed_ms=self._elapsed_ms(ctx),
+            error=str(error),
+        )
