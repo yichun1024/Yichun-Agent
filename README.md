@@ -10,9 +10,12 @@ Yichun-Travel-Agent 多Agent智能行程管家,是学习Hollis亮哥的项目进
 - **分层意图路由**：规则 → 向量 → LLM，命中即短路；查询改写条件触发；直跳按目标智能体状态性（S0）准入，默认走 Master，可配置开启（见 ADR-0002）。
 - **确定性规划与审核**：`plan_itinerary` 输出 经济 / 舒适 / 时效 / 均衡 四类方案；`review_itinerary` 做完整性、时间、出发目的地、预算、偏好、路径六维客观审核。
 - **RAG 知识库**：景点 xlsx、差旅政策 docx、出行准则 docx 三类语料，中文友好分块 + 混合检索（词面重叠 + 向量余弦），以工具形式接入 Info 智能体。
-- **流式体验**：SSE 推送 `thinking / progress / message / agent-switch / user_interaction / done` 等事件，支持打断与 HITL 挂起恢复。
-- **企业级治理**：JWT 鉴权 + RBAC、AES-GCM 密钥加密、敏感信息脱敏、工具熔断、缓存降级、幂等回写、审计日志。
-- **可观测**：JSON 结构化日志（request_id 贯穿）、Prometheus 指标、`/health/live` & `/health/ready`。
+- **流式体验**：SSE 推送 `thinking / progress / message / agent-switch / user_interaction / done` 等事件，支持打断、HITL 挂起恢复与 `Last-Event-ID` 断线续传（已完成任务直接重放、运行中任务挂载续流）。
+- **会话智能增强**：首轮自动生成标题（规则兜底，`POST /api/chat/{id}/title` 可由快模型重生成）；`GET /api/chat/{id}/suggestions` 结合智能体与最近对话推荐 3 个追问（LLM + 规则兜底）。
+- **长期记忆**：`user_memory` 表保存用户档案与偏好（常住城市、职级、偏好、忌口、默认要求），每轮自动抽取并在下一轮注入系统提示词，支持 `/api/memories` 增删查。
+- **A2A 协议**：公开 Agent Card（`/.well-known/agent-card.json`）与需鉴权的 JSON-RPC `POST /api/a2a`（`message/send`、`tasks/get`），可被其它智能体或外部编排系统调用。
+- **企业级治理**：JWT 鉴权 + RBAC、AES-GCM 密钥加密、敏感信息脱敏、每 IP 限流与登录失败锁定、工具级熔断（已接入 Toolkit，可配置监控工具）、缓存降级、幂等回写、审计日志。
+- **可观测**：JSON 结构化日志（request_id 贯穿、agent 执行耗时与 token 用量）、Prometheus 指标（HTTP/LLM token/工具调用）、`/health/live` & `/health/ready`，以及管理员运维接口（审计查询、运行时状态、知识库检索）。
 - **可测试**：单元 + API/SSE 契约 + SQLite 仓储测试，外部依赖全部可注入 Fake，CI 质量门禁。
 
 ## 🧱 架构
@@ -23,7 +26,7 @@ React 前端 / API 客户端
         ▼
 FastAPI (api/)  ── 鉴权依赖 / SSE / 统一响应与异常
         ▼
-application/    ChatService、OrderService、PolicyService、BookingService、AuthService
+application/    ChatService、OrderService、PolicyService、BookingService、AuthService、A2AService、MemoryService、ConversationInsights
         ▼
 agent/
   pipeline.py   意图识别 → 条件改写 → 直跳判定 / 多意图计划 / Master 路由
@@ -37,7 +40,7 @@ agent/
         ▼
 infrastructure/ SQLAlchemy async + Alembic · Redis/内存缓存 · DashScope 客户端 · MinIO/本地存储
 domain/         实体、枚举、端口（不依赖框架）
-core/           配置、日志、上下文、异常、响应、脱敏、安全
+core/           配置、日志、上下文、异常、响应、脱敏、安全、限流
 ```
 
 ## 🛠 技术栈
@@ -86,12 +89,15 @@ curl -N -X POST http://localhost:8605/api/chat/sess-demo \
 |---|---|
 | 认证 | `POST /api/auth/login`、`POST /api/auth/logout`、`GET /api/auth/info` |
 | 对话 | `POST /api/chat/{session_id}`（SSE/非流式）、`POST /api/chat/{session_id}/interrupt`、`POST /api/chat/respond` |
-| 会话 | `GET /api/chat/conversations`、`GET /api/chat/{id}/messages`、`PATCH/DELETE /api/chat/{id}`、`POST /api/chat/messages/{id}/feedback` |
+| 会话 | `GET /api/chat/conversations`、`GET /api/chat/{id}/messages`、`PATCH/DELETE /api/chat/{id}`、`POST /api/chat/messages/{id}/feedback`、`POST /api/chat/{id}/title`、`GET /api/chat/{id}/suggestions` |
+| 长期记忆 | `GET/POST /api/memories`、`DELETE /api/memories/{id}`、`DELETE /api/memories` |
+| A2A | `GET /.well-known/agent-card.json`、`POST /api/a2a`（JSON-RPC：`message/send`、`tasks/get`） |
 | 差旅单 | `POST/GET /api/orders`、`GET/PATCH /api/orders/{id}`、`POST /api/orders/{id}/submit`、`POST /api/orders/{id}/cancel` |
 | 我的差旅 | `GET /api/my-travel/orders`、`GET /api/my-travel/plan-html/{order_id}`、`POST /api/my-travel/bookings/{id}/cancel` |
 | 审批 | `GET /api/approvals`、`GET /api/admin/approvals`、`POST /api/admin/approvals/{id}/decision`、`POST /api/callback/dingtalk/approval` |
 | 预订/偏好 | `GET /api/bookings`、`POST /api/bookings/{id}/cancel`、`GET/POST /api/preferences`、`GET /api/preferences/options` |
 | 运维 | `GET /health/live`、`GET /health/ready`、`GET /metrics` |
+| 管理（需 ADMIN） | `GET /api/admin/audit-logs`、`GET /api/admin/runtime`、`GET /api/admin/knowledge/search` |
 
 统一响应体：`{"code": 0, "message": "success", "data": ..., "request_id": "..."}`；SSE 事件为 `event: <type>` + JSON `data`（含 `type/session_id/data/seq/ts`）。
 
@@ -120,8 +126,8 @@ src/gogo_travel/
 ├── main.py            # create_app()、依赖装配、lifespan
 ├── core/              # 配置、日志、上下文、异常、响应、脱敏、安全、ID
 ├── domain/            # 实体、枚举、端口协议
-├── api/               # 路由：auth/chat/orders/approvals/bookings/health
-├── application/       # 应用服务：chat/orders/policy/conflict/bookings/auth
+├── api/               # 路由：auth/chat/orders/approvals/bookings/memories/a2a/admin/health
+├── application/       # 应用服务：chat/orders/policy/conflict/bookings/auth/insights/memory/a2a
 ├── agent/
 │   ├── runtime/       # ReAct、Toolkit、Hook、EventBus、Session、Plan、Registry
 │   ├── intent/        # L1 规则、L2 向量、L3 LLM、融合路由
@@ -145,4 +151,5 @@ docs/                  # 架构、对齐矩阵、ADR、运维手册
 - [运维手册](docs/runbook.md)
 - [ADR-0001 自研薄运行时](docs/adr/0001-self-built-thin-runtime.md)
 - [ADR-0002 意图路由与直跳准入](docs/adr/0002-intent-routing-and-direct-dispatch.md)
+- [ADR-0003 运行时加固与能力扩展（v1.1）](docs/adr/0003-runtime-hardening-and-extensions.md)
 - [CHANGELOG](CHANGELOG.md)

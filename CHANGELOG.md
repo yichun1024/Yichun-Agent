@@ -2,6 +2,26 @@
 
 All notable changes to this project are documented here. Format follows Keep a Changelog.
 
+## [1.1.0] - 2026-12-30
+
+### Added
+- **Runtime wiring**: `Toolkit` now enforces a shared `CircuitBreakerRegistry` for configured tools (open-circuit fast fail, half-open probe recovery, blocked metric); AgentFactory assembles `DynamicTimeInjectionHook` and `ExecutionLoggerHook` and feeds token/tool metrics through `RuntimeMetrics`; ReAct progress events include tool `elapsed_ms` and error details
+- **Security**: per-IP fixed-window rate limiting middleware (global + stricter `/api/chat` & `/api/auth/login`, 429 envelope with `Retry-After`, health/metrics/docs exemptions, optional proxy trust) and per-account login failure lockout with success reset
+- **Reliability**: bounded per-session SSE history with `Last-Event-ID` replay, resume of running tasks, replay-only reconnect for completed runs, stale-cursor fallback; `ExecutionRegistry` done callbacks and `shutdown()` cancelling in-flight runs on shutdown
+- **Conversation insights**: deterministic first-turn title derivation, `POST /api/chat/{session_id}/title` LLM regeneration with sanitization/fallback, `GET /api/chat/{session_id}/suggestions` LLM JSON parsing with agent-aware rule fallback; title returned in `ChatResult` and `done` events
+- **Long-term memory**: `user_memory` table + Alembic `0002_user_memory`, `MemoryRepository` (dedupe/reactivate/soft delete), rule-based `extract_memories`, recall injection into agent system prompts, automatic post-turn extraction, `/api/memories` CRUD and clear, `GOGO_LONGTERM_MEMORY_ENABLED` / prompt limit settings
+- **A2A protocol**: public `/.well-known/agent-card.json` (and legacy `agent.json`), authenticated `POST /api/a2a` JSON-RPC 2.0 with `message/send` and `tasks/get`, context reuse, bounded task store, standard JSON-RPC error codes, failed-task snapshots
+- **Admin observability**: `GET /api/admin/audit-logs` (action/user filters + pagination), `GET /api/admin/runtime` (agents, runtime flags, breaker states, knowledge stats, integration summary), `GET /api/admin/knowledge/search`
+- **Tests**: 36 new tests (runtime wiring, rate limiting/login lockout, SSE resume/shutdown, titles/suggestions, memory, A2A, admin API); suite now 150+ passing
+
+### Changed
+- `CircuitBreakerRegistry` accepts an injectable clock for deterministic tests
+- Default `GOGO_LONGTERM_MEMORY_ENABLED=true`; new rate-limit and circuit-breaker settings documented in `.env.example` and runbook
+- Docs: README capability/endpoint/directory updates, parity matrix refreshed, ADR-0003 added
+
+### Migrations
+- `0002_user_memory`: creates `user_memory` (re-runnable with `checkfirst`, downgrade drops table)
+
 ## [1.0.0] - 2026-12-29
 
 ### Added
