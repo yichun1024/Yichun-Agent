@@ -15,6 +15,7 @@ from gogo_travel.agent.knowledge.service import KnowledgeBase, load_bundled_know
 from gogo_travel.agent.knowledge.tools import register_knowledge_tools
 from gogo_travel.agent.runtime.events import EventBus
 from gogo_travel.agent.runtime.registry import ExecutionRegistry
+from gogo_travel.api.a2a import router as a2a_router
 from gogo_travel.api.approvals import router as approvals_router
 from gogo_travel.api.auth import router as auth_router
 from gogo_travel.api.bookings import router as bookings_router
@@ -23,6 +24,7 @@ from gogo_travel.api.health import router as health_router
 from gogo_travel.api.memories import router as memories_router
 from gogo_travel.api.orders import my_travel_router
 from gogo_travel.api.orders import router as orders_router
+from gogo_travel.application.a2a import A2AService
 from gogo_travel.application.chat import ChatService
 from gogo_travel.core.errors import register_exception_handlers
 from gogo_travel.core.logging import configure_logging, get_logger
@@ -95,6 +97,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.knowledge = KnowledgeBase(embedder)
     app.state.bus = EventBus()
     app.state.executions = ExecutionRegistry()
+    app.state.a2a = A2AService()
     app.state.pipeline = build_pipeline(settings, app.state.llm)
     app.state.chat_service = ChatService(
         db=app.state.db,
@@ -140,6 +143,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(bookings_router)
     app.include_router(memories_router)
     app.include_router(chat_router)
+    app.include_router(a2a_router)
     logger.info("app_created", app=settings.app_name, environment=settings.environment, version=__version__)
     return app
 
