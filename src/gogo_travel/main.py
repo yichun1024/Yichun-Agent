@@ -69,6 +69,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             yield
         finally:
+            await app.state.executions.shutdown()
             llm_close = getattr(app.state.llm, "aclose", None)
             if llm_close is not None:
                 await llm_close()
