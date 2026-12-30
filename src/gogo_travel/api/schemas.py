@@ -61,3 +61,8 @@ class ChatRespondRequest(BaseModel):
     session_id: str
     interaction_id: str
     answer: Any = None
+
+
+class MemoryCreateRequest(BaseModel):
+    content: str = Field(min_length=2, max_length=500)
+    category: str = Field(default="fact", pattern="^(preference|profile|constraint|fact)$")

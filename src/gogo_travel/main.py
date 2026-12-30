@@ -20,6 +20,7 @@ from gogo_travel.api.auth import router as auth_router
 from gogo_travel.api.bookings import router as bookings_router
 from gogo_travel.api.chat import router as chat_router
 from gogo_travel.api.health import router as health_router
+from gogo_travel.api.memories import router as memories_router
 from gogo_travel.api.orders import my_travel_router
 from gogo_travel.api.orders import router as orders_router
 from gogo_travel.application.chat import ChatService
@@ -137,6 +138,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(my_travel_router)
     app.include_router(approvals_router)
     app.include_router(bookings_router)
+    app.include_router(memories_router)
     app.include_router(chat_router)
     logger.info("app_created", app=settings.app_name, environment=settings.environment, version=__version__)
     return app

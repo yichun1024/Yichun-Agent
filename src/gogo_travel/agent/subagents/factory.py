@@ -160,6 +160,8 @@ class AgentFactory:
     def _assemble(
         self, *, name: str, system_prompt: str, toolkit: Toolkit, deps: ToolDeps, session_id: str
     ) -> ReActAgent:
+        if deps.memory_text:
+            system_prompt = f"{system_prompt}\n\n## 用户长期记忆（供参考，不要逐条复述）\n{deps.memory_text}"
         hooks = HookChain(
             [
                 ProgressNotifierHook(self.bus),

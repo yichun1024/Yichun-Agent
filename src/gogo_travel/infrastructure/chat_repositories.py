@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from datetime import datetime
 from typing import Any
@@ -16,6 +17,7 @@ from gogo_travel.infrastructure.tables import (
     ChatConversationTable,
     ChatMessageTable,
     KnowledgeChunkTable,
+    UserMemoryTable,
     UserPreferenceTable,
 )
 
@@ -308,3 +310,110 @@ class PreferenceRepository:
             else:
                 row.pref_value = value[:512]
         await self.session.flush()
+
+
+class MemoryRepository:
+    """Long-term user memory store with content-hash de-duplication and soft deletion."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self.session = session
+
+    @staticmethod
+    def _content_hash(content: str) -> str:
+        normalized = " ".join(content.strip().lower().split())
+        return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+
+    @staticmethod
+    def to_dict(row: UserMemoryTable) -> dict[str, Any]:
+        return {
+            "memory_id": row.memory_id,
+            "content": row.content,
+            "category": row.category,
+            "source": row.source,
+            "confidence": row.confidence,
+            "created_at": row.created_at.isoformat() if row.created_at else None,
+            "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+        }
+
+    async def add(
+        self,
+        *,
+        user_id: str,
+        content: str,
+        category: str = "fact",
+        source: str = "manual",
+        confidence: float = 1.0,
+    ) -> tuple[dict[str, Any], bool]:
+        cleaned = " ".join(content.strip().split())[:500]
+        digest = self._content_hash(cleaned)
+        existing = (
+            await self.session.execute(
+                select(UserMemoryTable).where(
+                    UserMemoryTable.user_id == user_id, UserMemoryTable.content_hash == digest
+                )
+            )
+        ).scalar_one_or_none()
+        if existing is not None:
+            reactivated = not existing.active
+            if reactivated:
+                existing.active = True
+                existing.updated_at = datetime.utcnow()
+                await self.session.flush()
+            return self.to_dict(existing), reactivated
+        row = UserMemoryTable(
+            memory_id=new_id("mem_"),
+            user_id=user_id,
+            content=cleaned,
+            content_hash=digest,
+            category=category,
+            source=source,
+            confidence=confidence,
+            active=True,
+        )
+        self.session.add(row)
+        await self.session.flush()
+        return self.to_dict(row), True
+
+    async def list_by_user(self, user_id: str, *, limit: int | None = None) -> list[dict[str, Any]]:
+        stmt = (
+            select(UserMemoryTable)
+            .where(UserMemoryTable.user_id == user_id, UserMemoryTable.active.is_(True))
+            .order_by(UserMemoryTable.created_at.desc(), UserMemoryTable.id.desc())
+        )
+        if limit is not None:
+            stmt = stmt.limit(limit)
+        rows = (await self.session.execute(stmt)).scalars().all()
+        return [self.to_dict(row) for row in rows]
+
+    async def delete(self, user_id: str, memory_id: str) -> bool:
+        row = (
+            await self.session.execute(
+                select(UserMemoryTable).where(
+                    UserMemoryTable.memory_id == memory_id,
+                    UserMemoryTable.user_id == user_id,
+                    UserMemoryTable.active.is_(True),
+                )
+            )
+        ).scalar_one_or_none()
+        if row is None:
+            return False
+        row.active = False
+        row.updated_at = datetime.utcnow()
+        await self.session.flush()
+        return True
+
+    async def clear(self, user_id: str) -> int:
+        rows = (
+            (
+                await self.session.execute(
+                    select(UserMemoryTable).where(UserMemoryTable.user_id == user_id, UserMemoryTable.active.is_(True))
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for row in rows:
+            row.active = False
+            row.updated_at = datetime.utcnow()
+        await self.session.flush()
+        return len(rows)

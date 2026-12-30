@@ -91,7 +91,8 @@ class Settings(BaseSettings):
         "city_weather_40d",
     ]
     orizn_mcp_enabled: bool = False
-    longterm_memory_enabled: bool = False
+    longterm_memory_enabled: bool = True
+    longterm_memory_prompt_limit: int = 8
     longterm_memory_endpoint: str = ""
 
     @property

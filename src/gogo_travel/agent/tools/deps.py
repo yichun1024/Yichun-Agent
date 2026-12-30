@@ -17,3 +17,4 @@ class ToolDeps:
     settings: Settings
     storage: Any | None = None
     bus: Any | None = None
+    memory_text: str = ""

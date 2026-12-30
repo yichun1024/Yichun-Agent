@@ -15,6 +15,7 @@ from gogo_travel.agent.subagents.base import SUBAGENT_SPECS
 from gogo_travel.agent.subagents.factory import AgentFactory
 from gogo_travel.agent.tools.deps import ToolDeps
 from gogo_travel.application.insights import DEFAULT_TITLE, ConversationInsights, derive_title
+from gogo_travel.application.memory import MemoryService
 from gogo_travel.core.errors import AppError
 from gogo_travel.core.logging import get_logger
 from gogo_travel.core.settings import Settings
@@ -95,12 +96,18 @@ class ChatService:
             )
 
             decision = await self.pipeline.decide(message, history_text=history_text)
+            memory_text = ""
+            if self.settings.longterm_memory_enabled:
+                memory_text = await MemoryService(session).recall_text(
+                    user_id, limit=self.settings.longterm_memory_prompt_limit
+                )
             deps = ToolDeps(
                 session=session,
                 user_id=user_id,
                 settings=self.settings,
                 storage=self.storage,
                 bus=self.bus,
+                memory_text=memory_text,
             )
             ctx = HookContext(session_id=session_id, user_id=user_id, agent_name="master")
             if self.executions.cancel_event(session_id) is not None:
@@ -134,6 +141,8 @@ class ChatService:
                 },
             )
             await conversations.touch(session_id)
+            if self.settings.longterm_memory_enabled:
+                await MemoryService(session).remember_from_text(user_id, message)
             if is_first_turn and title == DEFAULT_TITLE:
                 title = derive_title(message)
                 await conversations.rename(session_id, user_id, title)
